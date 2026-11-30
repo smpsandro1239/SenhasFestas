@@ -22,13 +22,13 @@ function criarLigacao(sufixo: string): Client {
 }
 
 async function esperarPorBloqueio(
-  client: Client,
+  observador: Client,
   applicationName: string,
 ): Promise<Record<string, unknown>> {
   const inicio = Date.now();
 
   while (Date.now() - inicio < WAIT_TIMEOUT_MS) {
-    const resultado = await client.query(
+    const resultado = await observador.query(
       `SELECT pid, wait_event_type, wait_event, query,
               pg_blocking_pids(pid) AS blocking_pids
          FROM pg_stat_activity
@@ -92,8 +92,9 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
   it('FOR SHARE mantém a membership protegida enquanto outra transacção tenta eliminá-la', async () => {
     const leitor = criarLigacao('share-reader');
     const escritor = criarLigacao('share-delete');
+    const observador = criarLigacao('share-observer');
 
-    await Promise.all([leitor.connect(), escritor.connect()]);
+    await Promise.all([leitor.connect(), escritor.connect(), observador.connect()]);
 
     try {
       await Promise.all([
@@ -111,7 +112,7 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
         'DELETE FROM memberships WHERE id = $1',
         ['00000000-0000-4000-8000-000000000001'],
       );
-      const espera = await esperarPorBloqueio(escritor, `${applicationPrefix}-share-delete`);
+      const espera = await esperarPorBloqueio(observador, `${applicationPrefix}-share-delete`);
 
       expect(espera.wait_event_type).toBe('Lock');
       expect(espera.blocking_pids).toContain(
@@ -124,15 +125,16 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
       await escritor.query('COMMIT');
     } finally {
       await Promise.all([rollbackSeguro(leitor), rollbackSeguro(escritor)]);
-      await Promise.all([leitor.end(), escritor.end()]);
+      await Promise.all([leitor.end(), escritor.end(), observador.end()]);
     }
   }, 15000);
 
   it('regista o ciclo produto → membership / membership → produto como deadlock PostgreSQL', async () => {
     const produtoPrimeiro = criarLigacao('product-first');
     const membershipPrimeiro = criarLigacao('membership-first');
+    const observador = criarLigacao('deadlock-observer');
 
-    await Promise.all([produtoPrimeiro.connect(), membershipPrimeiro.connect()]);
+    await Promise.all([produtoPrimeiro.connect(), membershipPrimeiro.connect(), observador.connect()]);
 
     try {
       await Promise.all([
@@ -156,7 +158,7 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
         'UPDATE memberships SET role = role WHERE id = $1',
         ['00000000-0000-4000-8000-000000000001'],
       );
-      const espera = await esperarPorBloqueio(produtoPrimeiro, `${applicationPrefix}-product-first`);
+      const espera = await esperarPorBloqueio(observador, `${applicationPrefix}-product-first`);
       expect(espera.wait_event_type).toBe('Lock');
 
       let erroDeadlock: unknown;
@@ -177,7 +179,7 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
         rollbackSeguro(produtoPrimeiro),
         rollbackSeguro(membershipPrimeiro),
       ]);
-      await Promise.all([produtoPrimeiro.end(), membershipPrimeiro.end()]);
+      await Promise.all([produtoPrimeiro.end(), membershipPrimeiro.end(), observador.end()]);
     }
   }, 15000);
 });
