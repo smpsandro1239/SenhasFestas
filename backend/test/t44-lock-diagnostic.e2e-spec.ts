@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configuracaoBaseDadosE2e } from './e2e-database-safety';
 
 const WAIT_TIMEOUT_MS = 4000;
+const LOCK_TIMEOUT_MS = 10000;
 const POLL_INTERVAL_MS = 25;
 
 const schema = `t44_lock_${randomUUID().replace(/-/g, '')}`;
@@ -15,12 +16,15 @@ function criarLigacao(sufixo: string): Client {
     ...connection,
     application_name: `${applicationPrefix}-${sufixo}`,
     connectionTimeoutMillis: WAIT_TIMEOUT_MS,
-    statement_timeout: WAIT_TIMEOUT_MS,
-    lock_timeout: WAIT_TIMEOUT_MS,
+    statement_timeout: 15000,
+    lock_timeout: LOCK_TIMEOUT_MS,
   });
 }
 
-async function esperarPorBloqueio(client: Client): Promise<Record<string, unknown>> {
+async function esperarPorBloqueio(
+  client: Client,
+  applicationName: string,
+): Promise<Record<string, unknown>> {
   const inicio = Date.now();
 
   while (Date.now() - inicio < WAIT_TIMEOUT_MS) {
@@ -31,7 +35,7 @@ async function esperarPorBloqueio(client: Client): Promise<Record<string, unknow
         WHERE application_name = $1
           AND state = 'active'
           AND wait_event_type = 'Lock'`,
-      [client.application_name],
+      [applicationName],
     );
 
     if (resultado.rowCount) return resultado.rows[0];
@@ -39,7 +43,7 @@ async function esperarPorBloqueio(client: Client): Promise<Record<string, unknow
   }
 
   throw new Error(
-    `A ligação ${client.application_name} não ficou bloqueada em ${WAIT_TIMEOUT_MS}ms.`,
+    `A ligação ${applicationName} não ficou bloqueada em ${WAIT_TIMEOUT_MS}ms.`,
   );
 }
 
@@ -99,7 +103,7 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
         'DELETE FROM memberships WHERE id = $1',
         ['00000000-0000-4000-8000-000000000001'],
       );
-      const espera = await esperarPorBloqueio(escritor);
+      const espera = await esperarPorBloqueio(escritor, `${applicationPrefix}-share-delete`);
 
       expect(espera.wait_event_type).toBe('Lock');
       expect(espera.blocking_pids).toContain(
@@ -144,7 +148,7 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
         'UPDATE memberships SET role = role WHERE id = $1',
         ['00000000-0000-4000-8000-000000000001'],
       );
-      const espera = await esperarPorBloqueio(produtoPrimeiro);
+      const espera = await esperarPorBloqueio(produtoPrimeiro, `${applicationPrefix}-product-first`);
       expect(espera.wait_event_type).toBe('Lock');
 
       let erroDeadlock: unknown;
