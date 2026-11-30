@@ -161,19 +161,38 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
       const espera = await esperarPorBloqueio(observador, `${applicationPrefix}-product-first`);
       expect(espera.wait_event_type).toBe('Lock');
 
-      let erroDeadlock: unknown;
-      try {
-        await membershipPrimeiro.query(
+      // O PostgreSQL escolhe a vítima do deadlock; não é garantido que seja
+      // a transacção que executa o segundo UPDATE. Anexamos os handlers de
+      // rejeição antes de provocar o ciclo e inspeccionamos ambos os pedidos.
+      const pedidoMembershipResultado = pedidoMembership.then(
+        (value) => ({ status: 'fulfilled' as const, value }),
+        (reason: unknown) => ({ status: 'rejected' as const, reason }),
+      );
+      const pedidoProdutoResultado = membershipPrimeiro
+        .query(
           'UPDATE products SET name = name WHERE id = $1',
           ['00000000-0000-4000-8000-000000000002'],
+        )
+        .then(
+          (value) => ({ status: 'fulfilled' as const, value }),
+          (reason: unknown) => ({ status: 'rejected' as const, reason }),
         );
-      } catch (error) {
-        erroDeadlock = error;
-      }
 
-      expect((erroDeadlock as { code?: string } | undefined)?.code).toBe('40P01');
-      await pedidoMembership;
-      await produtoPrimeiro.query('COMMIT');
+      const resultados = await Promise.all([
+        pedidoMembershipResultado,
+        pedidoProdutoResultado,
+      ]);
+      const falhas = resultados.filter(
+        (resultado) => resultado.status === 'rejected',
+      );
+
+      expect(falhas).toHaveLength(1);
+      expect(
+        (falhas[0] as { reason?: { code?: string } } | undefined)?.reason?.code,
+      ).toBe('40P01');
+      expect(
+        resultados.filter((resultado) => resultado.status === 'fulfilled'),
+      ).toHaveLength(1);
     } finally {
       await Promise.all([
         rollbackSeguro(produtoPrimeiro),
