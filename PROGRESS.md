@@ -1,3 +1,34 @@
+## 2026-11-30 — T44.1-A3.1: corrigir pressuposto sobre a vítima do deadlock
+
+**Objectivo**
+Corrigir a falha detectada pela primeira execução PostgreSQL da suite diagnóstica já integrada na main.
+
+**Falha reproduzida pela CI**
+- O job Backend passou lint, testes unitários e build, mas falhou em `backend/test/t44-lock-diagnostic.e2e-spec.ts`.
+- O teste assumia que o segundo `UPDATE` seria sempre a vítima do deadlock.
+- O log do PostgreSQL 18 confirma que ocorreu um deadlock real (`ERROR: deadlock detected`, SQLSTATE `40P01`), mas a vítima escolhida foi o processo que executava o primeiro `UPDATE`; por isso, a variável de erro do segundo pedido ficou `undefined`.
+- Não é um erro do motor PostgreSQL: é uma asserção incorrecta sobre qual das transacções será abortada.
+
+**Correcção na main**
+- Os dois pedidos que completam o ciclo passam a ter handlers de resolução/rejeição anexados antes de provocar o deadlock.
+- O teste aguarda ambos os resultados e exige exactamente uma rejeição com SQLSTATE `40P01` e exactamente um pedido concluído.
+- Não se assume qual das duas transacções será escolhida como vítima.
+- Nenhum código de produção, entidade, migration ou dado foi alterado.
+
+**Validação**
+- CI inicial no merge `38117bc873ed001b3d71afbf4c9dde0801f8c963`: lint, testes unitários e build backend passaram; E2E falhou com 18 testes aprovados e 1 falhado no diagnóstico do deadlock.
+- O log PostgreSQL confirma o deadlock real e identifica a transacção escolhida como vítima.
+- Correcção commitada na main: `5bc87e435133696aff2d590f91fd3aea25380c8f`.
+- Nova CI: a aguardar; a correcção ainda não está validada por execução.
+
+**Revisão**
+- **O que está bem:** isolamento por schema temporário e observação por ligação independente; o cenário de bloqueio FOR SHARE vs DELETE passou na execução que falhou.
+- **O que está mal / a verificar:** o cenário de deadlock tinha uma expectativa não determinística sobre a vítima; corrigido, mas falta confirmar em CI.
+- **O que acrescentar:** depois da suite de diagnóstico ficar verde, avançar para captura de SQL TypeORM e cenários com serviços reais.
+- **Veredicto:** correcção limitada ao teste; não considerar T44.1-A3.1 validada até a nova CI concluir com E2E verde.
+
+---
+
 ## 2026-11-30 — T44.1-A3.1: suite diagnóstica de locks PostgreSQL
 
 **Objectivo**
