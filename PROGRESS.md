@@ -1,3 +1,35 @@
+## 2026-11-30 — T44.1-A3.1: suite diagnóstica de locks PostgreSQL
+
+**Objectivo**
+Criar uma suite de diagnóstico de baixo nível, sem alterar serviços de produção, para observar bloqueios e reproduzir um ciclo de locks controlado.
+
+**Feito**
+- Criada `backend/test/t44-lock-diagnostic.e2e-spec.ts` na branch `test/t44-1-a3-1-postgres-lock-diagnostics`.
+- A suite usa a configuração de segurança E2E existente (`configuracaoBaseDadosE2e`), exige opt-in explícito, host local e base de dados terminada em `_test` ou `_e2e`.
+- Cada execução cria um schema temporário com identificador aleatório e remove-o no fim; não executa `DROP SCHEMA public` nem interfere com o reset da suite principal.
+- Cenário 1: uma transacção adquire `FOR SHARE`; outra tenta eliminar a membership; o teste observa `pg_stat_activity` e `pg_blocking_pids()` antes de libertar o lock.
+- Cenário 2: duas transacções adquirem produto e membership em ordem inversa; o teste espera pelo primeiro bloqueio e verifica o SQLSTATE `40P01` no segundo pedido.
+- Actualizado o TODO para identificar a suite e manter a validação pendente.
+
+**Limites**
+- São testes SQL PostgreSQL de diagnóstico, não reproduções dos métodos reais de `CatalogService`, `EventService` ou `OrderService`.
+- Ainda não capturam SQL emitido pelo TypeORM.
+- O ciclo produto/membership é sintético e demonstra a existência do deadlock para essa ordem de aquisição; não prova que um fluxo de produção específico o reproduz.
+- A suite ainda não foi executada contra PostgreSQL nesta intervenção.
+
+**Validação**
+- Código e configuração revistos através do GitHub.
+- Execução local/PostgreSQL e CI: pendentes.
+- Nenhuma alteração a serviços ou entidades de produção.
+
+**Commits**
+- `fc9c7ecc` — criação inicial da suite.
+- `58df0762` — timeouts e observação de espera.
+- `35df148c` — isolamento do estado entre cenários.
+- `TODO.md` — registo da tarefa e estado pendente.
+
+---
+
 ## 2026-11-19 — T44: leitura directa de utilizadores com membership bloqueada
 
 **Problema confirmado**
