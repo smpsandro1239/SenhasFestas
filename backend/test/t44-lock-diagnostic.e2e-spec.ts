@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configuracaoBaseDadosE2e } from './e2e-database-safety';
 
 const WAIT_TIMEOUT_MS = 4000;
@@ -74,6 +74,14 @@ describe('T44.1-A3.1 — diagnóstico de locks PostgreSQL', () => {
       VALUES ('00000000-0000-4000-8000-000000000002', 'Produto de diagnóstico');
     `);
   }, 15000);
+
+  beforeEach(async () => {
+    await administrador.query(`
+      INSERT INTO memberships (id, role)
+      VALUES ('00000000-0000-4000-8000-000000000001', 'organizer')
+      ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role
+    `);
+  });
 
   afterAll(async () => {
     if (!administrador) return;
